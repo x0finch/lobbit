@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/x0finch/lobbit"
+rust-version = "1.80"
+
+[workspace.dependencies]
+async-trait = "0.1"
+futures = "0.3"
+sha2 = "0.10"
+thiserror = "2"

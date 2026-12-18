@@ -1,0 +1,14 @@
+[package]
+name = "lobbit-core"
+description = "Platform-independent core of Lobbit: layer traits, receive policy and the node that wires them."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+futures.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
