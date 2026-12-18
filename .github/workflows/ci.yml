@@ -38,6 +38,8 @@ jobs:
     name: App bundle
     runs-on: macos-latest
     needs: rust
+    permissions:
+      contents: write
     env:
       MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
       MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -78,6 +80,21 @@ jobs:
         with:
           name: screenshots-${{ github.run_number }}
           path: build/snapshots
+      - name: Publish screenshots to the screenshots branch
+        # Lets README, pull requests and reviewers link to the latest images.
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          DIR="island/${{ github.head_ref || github.ref_name }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --depth=1 origin screenshots && git worktree add ../shots origin/screenshots \
+            || (git worktree add --detach ../shots && cd ../shots && git checkout --orphan screenshots && git rm -rfq .)
+          mkdir -p "../shots/$DIR" && rm -f "../shots/$DIR"/*.png
+          cp build/snapshots/*.png "../shots/$DIR/"
+          cd ../shots
+          git add -A
+          git commit -qm "Screenshots from run ${{ github.run_number }} (${{ github.sha }})" || exit 0
+          git push -q origin HEAD:screenshots
       - uses: actions/upload-artifact@v4
         with:
           name: Lobbit-${{ github.run_number }}
@@ -111,10 +128,17 @@ jobs:
       - name: Peer log
         if: always()
         run: cat build/peer.log || true
+      - name: Export test screenshots
+        if: always()
+        run: |
+          mkdir -p build/e2e-shots
+          xcrun xcresulttool export attachments --path build/e2e.xcresult --output-path build/e2e-shots || true
+          ls -la build/e2e-shots || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: e2e-${{ github.run_number }}
           path: |
             build/e2e.xcresult
+            build/e2e-shots
             build/peer.log
