@@ -45,10 +45,15 @@ pub trait Inbox: Send + Sync {
 /// Storage: content from untrusted peers waiting for the user.
 pub trait PendingStore: Send + Sync {
     fn hold(&self, item: IncomingItem) -> Result<ItemId>;
+    /// Take an item out to land it. The staged file stays on disk for the inbox to move.
     fn release(&self, id: ItemId) -> Option<IncomingItem>;
+    /// Remove an item and delete its staged file. Returns whether it existed.
+    fn discard(&self, id: ItemId) -> bool;
     /// Drop everything from one sender, e.g. when it is blocked.
     fn discard_from(&self, sender: &Fingerprint);
     fn stats(&self, sender: &Fingerprint) -> PendingStats;
+    /// Delete items that arrived before `cutoff`. Returns how many were removed.
+    fn expire(&self, cutoff: std::time::SystemTime) -> usize;
     fn list(&self) -> Vec<PendingView>;
 }
 
@@ -57,6 +62,8 @@ pub trait History: Send + Sync {
     fn record(&self, entry: HistoryEntry) -> Result<()>;
     /// Newest first.
     fn recent(&self, limit: usize) -> Vec<HistoryEntry>;
+    /// Forget every text entry (the "clear" button of the clipboard history).
+    fn clear_texts(&self) -> Result<()>;
 }
 
 /// Storage: known peers and their trust levels.
@@ -64,6 +71,16 @@ pub trait PeerRegistry: Send + Sync {
     fn get(&self, fingerprint: &Fingerprint) -> Option<PeerRecord>;
     fn put(&self, record: PeerRecord) -> Result<()>;
     fn all(&self) -> Vec<PeerRecord>;
+}
+
+/// Storage: items waiting for an offline peer.
+pub trait Outbox: Send + Sync {
+    fn push(&self, item: QueuedItem) -> Result<()>;
+    /// Remove and return everything queued for `to`, oldest first.
+    fn take_for(&self, to: &Fingerprint) -> Vec<QueuedItem>;
+    fn list(&self) -> Vec<QueuedItem>;
+    /// Drop items queued before `cutoff`. Returns them.
+    fn expire(&self, cutoff: std::time::SystemTime) -> Vec<QueuedItem>;
 }
 
 /// Shell bridge: the system pasteboard.
@@ -76,4 +93,5 @@ pub trait Presenter: Send + Sync {
     fn render(&self, state: IslandState);
     /// Show the short code on this device because a peer is confirming trust with us.
     fn show_short_code(&self, peer: Fingerprint, code: ShortCode);
+    fn notice(&self, notice: Notice);
 }

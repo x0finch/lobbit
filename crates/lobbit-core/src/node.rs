@@ -2,8 +2,8 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex},
-    time::SystemTime,
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, SystemTime},
 };
 
 use crate::{
@@ -23,6 +23,7 @@ pub struct Parts {
     pub pending: Box<dyn PendingStore>,
     pub history: Box<dyn History>,
     pub registry: Box<dyn PeerRegistry>,
+    pub outbox: Box<dyn Outbox>,
     pub pasteboard: Box<dyn Pasteboard>,
     pub presenter: Box<dyn Presenter>,
 }
@@ -33,6 +34,7 @@ pub struct Node {
     parts: Parts,
     peers: Mutex<HashMap<Fingerprint, Arc<dyn Peer>>>,
     online: Mutex<HashSet<Fingerprint>>,
+    conflicts: Mutex<HashSet<Fingerprint>>,
 }
 
 impl Node {
@@ -42,6 +44,7 @@ impl Node {
             parts,
             peers: Mutex::new(HashMap::new()),
             online: Mutex::new(HashSet::new()),
+            conflicts: Mutex::new(HashSet::new()),
         }
     }
 
@@ -72,12 +75,39 @@ impl Node {
         Ok(())
     }
 
+    /// The same key was seen at two places at once, e.g. a cloned virtual machine.
+    pub fn identity_conflict(&self, fingerprint: &Fingerprint) {
+        let fresh = lock(&self.conflicts).insert(*fingerprint);
+        if fresh {
+            self.parts
+                .presenter
+                .notice(Notice::DuplicateIdentity { peer: *fingerprint });
+            self.render();
+        }
+    }
+
     pub fn peer_lost(&self, fingerprint: &Fingerprint) {
         self.lock_online().remove(fingerprint);
         self.render();
     }
 
     // ---- Receiving -------------------------------------------------------------------------
+
+    /// Ask the policy before a transfer starts, so a transport can refuse early instead of
+    /// receiving bytes that would be rejected. The final decision is still made by [`Self::receive`].
+    pub fn precheck(&self, sender: &Fingerprint, content: &Content, origin: Origin) -> Result<()> {
+        let item = IncomingItem {
+            sender: *sender,
+            content: content.clone(),
+            origin,
+        };
+        let record = self.parts.registry.get(sender);
+        let stats = self.parts.pending.stats(sender);
+        match self.parts.policy.decide(&item, record.as_ref(), stats) {
+            Decision::Reject(reason) => Err(Error::Rejected(reason)),
+            _ => Ok(()),
+        }
+    }
 
     /// Entry point for everything a transport receives. Goes through the policy, always.
     pub fn receive(&self, item: IncomingItem) -> Result<Decision> {
@@ -105,13 +135,18 @@ impl Node {
         let item = self.parts.pending.release(id).ok_or(Error::NotFound)?;
         let sender = item.sender;
         self.land(item, true)?;
-        self.update(&sender, |r| r.added = true)?;
+        match self.update(&sender, |r| r.added = true) {
+            Ok(()) | Err(Error::UnknownPeer) => {}
+            Err(e) => return Err(e),
+        }
         self.render();
         Ok(())
     }
 
     pub fn discard(&self, id: ItemId) -> Result<()> {
-        self.parts.pending.release(id).ok_or(Error::NotFound)?;
+        if !self.parts.pending.discard(id) {
+            return Err(Error::NotFound);
+        }
         self.render();
         Ok(())
     }
@@ -136,9 +171,86 @@ impl Node {
 
     // ---- Sending ---------------------------------------------------------------------------
 
-    /// Send content the user picked for one peer.
-    pub async fn send(&self, to: &Fingerprint, content: Content) -> Result<Delivered> {
-        self.send_with(to, content, Origin::Manual).await
+    /// Send content the user picked for one peer. If the peer is offline, queue it.
+    pub async fn send(&self, to: &Fingerprint, content: Content) -> Result<SendOutcome> {
+        match self.send_with(to, content.clone(), Origin::Manual).await {
+            Ok(Delivered) => Ok(SendOutcome::Delivered),
+            Err(Error::Offline) => {
+                self.parts.outbox.push(QueuedItem {
+                    to: *to,
+                    content,
+                    queued_at: SystemTime::now(),
+                })?;
+                self.render();
+                Ok(SendOutcome::Queued)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Send what was queued for a peer that just came back. Files that no longer exist are
+    /// reported and dropped; items that still cannot be delivered go back into the queue.
+    pub async fn flush(&self, to: &Fingerprint) {
+        for item in self.parts.outbox.take_for(to) {
+            if let Content::File(f) = &item.content {
+                if !f.path.exists() {
+                    self.parts.presenter.notice(Notice::SendFailed {
+                        peer: item.to,
+                        name: f.name.clone(),
+                    });
+                    continue;
+                }
+            }
+            match self
+                .send_with(to, item.content.clone(), Origin::Manual)
+                .await
+            {
+                Ok(_) => {}
+                Err(Error::Offline) => {
+                    let _ = self.parts.outbox.push(item);
+                }
+                Err(_) => {
+                    if let Content::File(f) = &item.content {
+                        self.parts.presenter.notice(Notice::SendFailed {
+                            peer: item.to,
+                            name: f.name.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        self.render();
+    }
+
+    /// Delete pending items older than `max_age` (24 hours in the app).
+    pub fn expire_pending(&self, max_age: Duration) {
+        let cutoff = SystemTime::now()
+            .checked_sub(max_age)
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        if self.parts.pending.expire(cutoff) > 0 {
+            self.render();
+        }
+    }
+
+    /// The "clear" button of the clipboard history.
+    pub fn clear_clipboard_history(&self) -> Result<()> {
+        self.parts.history.clear_texts()?;
+        self.render();
+        Ok(())
+    }
+
+    /// Drop queued items older than `max_age` (7 days by default in the app).
+    pub fn expire_queue(&self, max_age: Duration) {
+        let cutoff = SystemTime::now()
+            .checked_sub(max_age)
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        for item in self.parts.outbox.expire(cutoff) {
+            self.parts.presenter.notice(Notice::SendFailed {
+                peer: item.to,
+                name: item.content.label().to_owned(),
+            });
+        }
+        self.render();
     }
 
     /// The user copied text. Send it to every trusted native peer with auto-send on.
@@ -289,10 +401,14 @@ impl Node {
                 record: r.clone(),
             })
             .collect();
+        let mut conflicts: Vec<_> = lock(&self.conflicts).iter().copied().collect();
+        conflicts.sort();
         IslandState {
             peers,
             pending: self.parts.pending.list(),
             history: self.parts.history.recent(HISTORY_SHOWN),
+            queued: self.parts.outbox.list(),
+            conflicts,
         }
     }
 
@@ -331,11 +447,15 @@ impl Node {
         })
     }
 
-    fn lock_peers(&self) -> std::sync::MutexGuard<'_, HashMap<Fingerprint, Arc<dyn Peer>>> {
-        self.peers.lock().unwrap_or_else(|e| e.into_inner())
+    fn lock_peers(&self) -> MutexGuard<'_, HashMap<Fingerprint, Arc<dyn Peer>>> {
+        lock(&self.peers)
     }
 
-    fn lock_online(&self) -> std::sync::MutexGuard<'_, HashSet<Fingerprint>> {
-        self.online.lock().unwrap_or_else(|e| e.into_inner())
+    fn lock_online(&self) -> MutexGuard<'_, HashSet<Fingerprint>> {
+        lock(&self.online)
     }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }

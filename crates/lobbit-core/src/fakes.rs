@@ -42,6 +42,7 @@ pub fn memory_node(me: Fingerprint) -> (Arc<Node>, Probe) {
         pending: Box::new(MemoryPending::default()),
         history: Box::new(MemoryHistory::default()),
         registry: Box::new(MemoryRegistry::default()),
+        outbox: Box::new(MemoryOutbox::default()),
         pasteboard: Box::new(Shared(probe.pasteboard.clone())),
         presenter: Box::new(Shared(probe.presenter.clone())),
     };
@@ -78,6 +79,7 @@ pub struct MemoryPending {
     items: Mutex<Vec<(ItemId, IncomingItem)>>,
     next: Mutex<u64>,
 }
+// The fake keeps no arrival times, so `expire` only honours a cutoff in the future.
 
 impl PendingStore for MemoryPending {
     fn hold(&self, item: IncomingItem) -> Result<ItemId> {
@@ -94,6 +96,10 @@ impl PendingStore for MemoryPending {
         Some(items.remove(at).1)
     }
 
+    fn discard(&self, id: ItemId) -> bool {
+        self.release(id).is_some()
+    }
+
     fn discard_from(&self, sender: &Fingerprint) {
         lock(&self.items).retain(|(_, item)| item.sender != *sender);
     }
@@ -104,6 +110,16 @@ impl PendingStore for MemoryPending {
             from_sender: items.iter().filter(|(_, i)| i.sender == *sender).count(),
             total: items.len(),
         }
+    }
+
+    fn expire(&self, cutoff: std::time::SystemTime) -> usize {
+        if cutoff <= std::time::SystemTime::now() {
+            return 0;
+        }
+        let mut items = lock(&self.items);
+        let n = items.len();
+        items.clear();
+        n
     }
 
     fn list(&self) -> Vec<PendingView> {
@@ -137,6 +153,11 @@ impl History for MemoryHistory {
             .cloned()
             .collect()
     }
+
+    fn clear_texts(&self) -> Result<()> {
+        lock(&self.entries).retain(|e| !matches!(e.kind, HistoryKind::Text(_)));
+        Ok(())
+    }
 }
 
 #[derive(Debug, Default)]
@@ -165,6 +186,36 @@ impl PeerRegistry for MemoryRegistry {
     }
 }
 
+#[derive(Debug, Default)]
+pub struct MemoryOutbox {
+    items: Mutex<Vec<QueuedItem>>,
+}
+
+impl Outbox for MemoryOutbox {
+    fn push(&self, item: QueuedItem) -> Result<()> {
+        lock(&self.items).push(item);
+        Ok(())
+    }
+
+    fn take_for(&self, to: &Fingerprint) -> Vec<QueuedItem> {
+        let mut items = lock(&self.items);
+        let (taken, kept) = items.drain(..).partition(|i| i.to == *to);
+        *items = kept;
+        taken
+    }
+
+    fn list(&self) -> Vec<QueuedItem> {
+        lock(&self.items).clone()
+    }
+
+    fn expire(&self, cutoff: std::time::SystemTime) -> Vec<QueuedItem> {
+        let mut items = lock(&self.items);
+        let (old, kept) = items.drain(..).partition(|i| i.queued_at < cutoff);
+        *items = kept;
+        old
+    }
+}
+
 // ---- Shell bridges --------------------------------------------------------------------------
 
 #[derive(Debug, Default)]
@@ -189,6 +240,7 @@ impl Pasteboard for Shared<MemoryPasteboard> {
 pub struct RecordingPresenter {
     last: Mutex<IslandState>,
     codes: Mutex<Vec<(Fingerprint, ShortCode)>>,
+    notices: Mutex<Vec<Notice>>,
 }
 
 impl RecordingPresenter {
@@ -199,6 +251,10 @@ impl RecordingPresenter {
     pub fn codes_shown(&self) -> Vec<(Fingerprint, ShortCode)> {
         lock(&self.codes).clone()
     }
+
+    pub fn notices(&self) -> Vec<Notice> {
+        lock(&self.notices).clone()
+    }
 }
 
 impl Presenter for Shared<RecordingPresenter> {
@@ -208,6 +264,10 @@ impl Presenter for Shared<RecordingPresenter> {
 
     fn show_short_code(&self, peer: Fingerprint, code: ShortCode) {
         lock(&self.0.codes).push((peer, code));
+    }
+
+    fn notice(&self, notice: Notice) {
+        lock(&self.0.notices).push(notice);
     }
 }
 
@@ -254,6 +314,11 @@ pub struct FakeNetwork {
 impl FakeNetwork {
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
+    }
+
+    /// Remove a node from the network, as if it went offline.
+    pub fn leave(&self, fingerprint: &Fingerprint) {
+        lock(&self.nodes).remove(fingerprint);
     }
 
     pub fn join(&self, node: &Arc<Node>) {

@@ -18,7 +18,7 @@ pub use error::{Error, Result};
 pub use node::{Node, Parts};
 pub use policy::DefaultPolicy;
 pub use traits::{
-    Discovery, History, Inbox, Pasteboard, Peer, PeerRegistry, PendingStore, Presenter,
+    Discovery, History, Inbox, Outbox, Pasteboard, Peer, PeerRegistry, PendingStore, Presenter,
     ReceivePolicy,
 };
 pub use types::*;
