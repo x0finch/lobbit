@@ -1,0 +1,36 @@
+[package]
+name = "lobbit-net"
+description = "LocalSend protocol v2 over mutual TLS, multicast discovery and the runtime that drives a Lobbit node."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum = { version = "0.8", default-features = false, features = ["json", "query", "tokio", "http1"] }
+bytes = "1.12.2"
+futures.workspace = true
+http = "1.6.0"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["http1", "server", "client"] }
+hyper-util = { version = "0.1.20", features = ["tokio", "server-auto", "http1", "service"] }
+if-addrs = "0.16.0"
+lobbit-core = { path = "../lobbit-core" }
+lobbit-store = { path = "../lobbit-store" }
+rand = "0.8"
+rcgen = { version = "0.14.7", default-features = false, features = ["ring", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-pki-types = { version = "1.16.0", features = ["std"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+socket2 = "0.6.7"
+tokio = { version = "1.53.4", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tracing = "0.1.45"
+
+[dev-dependencies]
+http = "1.6.0"
+tempfile = "3.27.0"

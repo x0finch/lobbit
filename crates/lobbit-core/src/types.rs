@@ -28,6 +28,7 @@ impl Fingerprint {
 
 impl Fingerprint {
     /// Parse the output of [`Fingerprint::to_hex`].
+    /// Accepts upper and lower case.
     pub fn from_hex(s: &str) -> Option<Self> {
         if s.len() != 64 || !s.is_ascii() {
             return None;
@@ -240,6 +241,8 @@ pub enum RejectReason {
     TooLarge,
     /// Clipboard sync from a peer that may not sync with us.
     SyncNotAllowed,
+    /// The remote side refused without saying why, e.g. a LocalSend user pressed Decline.
+    Declined,
 }
 
 /// How full Pending is, passed to the policy.

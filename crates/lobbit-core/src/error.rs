@@ -18,6 +18,9 @@ pub enum Error {
     /// No pending item with this id.
     #[error("pending item not found")]
     NotFound,
+    /// The peer answered, but not in a way we understand.
+    #[error("protocol error: {0}")]
+    Protocol(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
