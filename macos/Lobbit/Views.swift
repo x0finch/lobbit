@@ -36,6 +36,7 @@ struct ExpandedView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let notice = model.notice {
                 Text(notice).font(.caption).foregroundColor(.yellow).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("notice")
             }
             if model.state?.selfConflict == true {
                 Text("Another machine uses this Mac's key, probably a cloned VM. Reset the identity on one of them.")
@@ -136,6 +137,10 @@ struct DeviceChip: View {
         .onTapGesture {
             model.selected = model.selected == peer.fingerprint ? nil : peer.fingerprint
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("device-\(peer.name)")
+        .accessibilityAction { model.selected = model.selected == peer.fingerprint ? nil : peer.fingerprint }
         .onHover { inside in
             if inside {
                 model.hover(device: peer.fingerprint)
@@ -166,6 +171,7 @@ struct DeviceDetail: View {
                 }
                 Spacer()
                 Text(peer.trust.capitalized).font(.caption).foregroundColor(muted)
+                    .accessibilityIdentifier("trust-state")
             }
             HStack {
                 Button("Send clipboard") { model.pasteTo(peer.fingerprint) }
@@ -177,6 +183,7 @@ struct DeviceDetail: View {
                     Button("Unblock") { model.unblock(peer.fingerprint) }
                 default:
                     Button("Trust…") { model.beginTrust(peer.fingerprint) }
+                        .accessibilityIdentifier("trust-begin")
                     Button("Block") { model.block(peer.fingerprint) }
                 }
             }
@@ -197,6 +204,7 @@ struct DeviceDetail: View {
             }
             Text("Manually sent text from a trusted device always goes to the clipboard; these switches only control automatic sync.")
                 .font(.caption2).foregroundColor(muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).stroke(line))
@@ -216,6 +224,7 @@ struct TrustConfirm: View {
                 Text("\(peer.name) now shows a code. Trust it only if it matches:")
                     .font(.caption)
                 Text(code).font(.system(size: 28, weight: .bold, design: .monospaced))
+                    .accessibilityIdentifier("trust-code")
             } else {
                 Text("LocalSend devices cannot show a code. Lobbit will remember this device's certificate fingerprint:")
                     .font(.caption)
@@ -224,6 +233,7 @@ struct TrustConfirm: View {
             }
             HStack {
                 Button("Trust") { model.confirmTrust() }
+                    .accessibilityIdentifier("trust-confirm")
                 Button("Cancel") { model.confirming = nil }
             }
         }
@@ -264,11 +274,13 @@ struct PendingSection: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(item.label).lineLimit(1)
+                                .accessibilityIdentifier("pending-\(item.label)")
                             Text("\(item.senderName) · \(item.isFile ? "file" : "text")")
                                 .font(.caption).foregroundColor(muted)
                         }
                         Spacer()
                         Button("Accept") { model.accept(item.id) }
+                            .accessibilityIdentifier("accept-\(item.label)")
                         Button("Discard") { model.discard(item.id) }
                         Button("Block") { model.block(item.sender) }
                     }

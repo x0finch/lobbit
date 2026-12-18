@@ -62,7 +62,8 @@ final class IslandController {
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .sink { [weak self] _ in self?.layout(expanded: self?.model.expanded ?? false) }
             .store(in: &bag)
-        layout(expanded: false)
+        if model.forcedOpen { model.expanded = true }
+        layout(expanded: model.expanded)
         panel.orderFrontRegardless()
     }
 

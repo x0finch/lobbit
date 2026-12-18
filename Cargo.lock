@@ -804,6 +804,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lobbit-e2e-peer"
+version = "0.1.0"
+dependencies = [
+ "lobbit-core",
+ "lobbit-net",
+ "lobbit-store",
+ "tokio",
+]
+
+[[package]]
 name = "lobbit-ffi"
 version = "0.1.0"
 dependencies = [

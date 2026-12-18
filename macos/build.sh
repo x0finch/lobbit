@@ -18,9 +18,7 @@ cd "$ROOT"
 rm -rf "$OUT"
 mkdir -p "$GEN" "$APP/Contents/MacOS"
 
-cargo build --release -p lobbit-ffi
-cargo run --release -p lobbit-ffi --bin uniffi-bindgen -- \
-  generate --library "$TARGET_DIR/liblobbit_ffi.dylib" --language swift --out-dir "$GEN"
+"$ROOT/macos/prepare-rust.sh"
 
 swiftc \
   -swift-version 5 \
