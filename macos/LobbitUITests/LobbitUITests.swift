@@ -4,12 +4,21 @@ import XCTest
 /// End-to-end: the real app, launched in e2e mode, talking over the network to the scripted
 /// Rust peer (`lobbit-e2e-peer`), which CI starts before the tests.
 final class LobbitUITests: XCTestCase {
-    private let inbox = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Downloads/Lobbit-e2e", isDirectory: true)
+    /// The sandboxed app's Downloads folder is normally a link to ~/Downloads, but check the
+    /// container copy too so the test reports where the file went.
+    private let inboxes = [
+        "Downloads/Lobbit-e2e",
+        "Library/Containers/dev.lobbit.Lobbit/Data/Downloads/Lobbit-e2e",
+    ].map { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent($0, isDirectory: true) }
 
     override func setUp() {
         continueAfterFailure = false
-        try? FileManager.default.removeItem(at: inbox)
+        inboxes.forEach { try? FileManager.default.removeItem(at: $0) }
+    }
+
+    private func landedFile(_ name: String) -> URL? {
+        inboxes.map { $0.appendingPathComponent(name) }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     func testReceiveTrustAndClipboard() throws {
@@ -21,14 +30,20 @@ final class LobbitUITests: XCTestCase {
         let pending = app.descendants(matching: .any)["pending-hello.txt"]
         XCTAssertTrue(pending.waitForExistence(timeout: 90), "hello.txt never reached Pending")
         attachScreenshot(app, "1-pending")
-        let landed = inbox.appendingPathComponent("hello.txt")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: landed.path))
+        XCTAssertNil(landedFile("hello.txt"), "nothing lands before Accept")
 
-        // 2. Accept it: it lands in the inbox.
+        // 2. Accept it: it leaves Pending and lands in the inbox.
         app.descendants(matching: .any)["accept-hello.txt"].click()
-        try waitFor(30, "hello.txt in Downloads/Lobbit-e2e") {
-            FileManager.default.fileExists(atPath: landed.path)
+        let gone = NSPredicate(format: "exists == false")
+        let left = expectation(for: gone, evaluatedWith: pending)
+        if XCTWaiter.wait(for: [left], timeout: 20) != .completed {
+            attachScreenshot(app, "accept-failed")
+            print(app.debugDescription)
+            XCTFail("hello.txt is still pending after Accept")
         }
+        try waitFor(30, "hello.txt in the inbox") { self.landedFile("hello.txt") != nil }
+        let landed = try XCTUnwrap(landedFile("hello.txt"))
+        print("landed at \(landed.path)")
         XCTAssertEqual(try String(contentsOf: landed, encoding: .utf8), "hello from the e2e peer\n")
 
         // 3. Trust the peer with the short code.

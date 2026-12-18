@@ -36,6 +36,7 @@ struct ExpandedView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let notice = model.notice {
                 Text(notice).font(.caption).foregroundColor(.yellow).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("notice")
             }
             if model.state?.selfConflict == true {
                 Text("Another machine uses this Mac's key, probably a cloned VM. Reset the identity on one of them.")
