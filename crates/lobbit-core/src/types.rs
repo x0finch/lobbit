@@ -2,6 +2,7 @@
 
 use std::{fmt, net::SocketAddr, ops::BitOr, path::PathBuf, time::SystemTime};
 
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// SHA-256 of a device's TLS certificate. Trust is bound to this, never to the device name.
@@ -25,6 +26,33 @@ impl Fingerprint {
     }
 }
 
+impl Fingerprint {
+    /// Parse the output of [`Fingerprint::to_hex`].
+    pub fn from_hex(s: &str) -> Option<Self> {
+        if s.len() != 64 || !s.is_ascii() {
+            return None;
+        }
+        let mut out = [0u8; 32];
+        for (i, b) in out.iter_mut().enumerate() {
+            *b = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()?;
+        }
+        Some(Self(out))
+    }
+}
+
+impl Serialize for Fingerprint {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(&self.to_hex())
+    }
+}
+
+impl<'de> Deserialize<'de> for Fingerprint {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        Fingerprint::from_hex(&s).ok_or_else(|| serde::de::Error::custom("invalid fingerprint"))
+    }
+}
+
 impl fmt::Debug for Fingerprint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Fingerprint({})", &self.to_hex()[..16])
@@ -33,7 +61,7 @@ impl fmt::Debug for Fingerprint {
 
 /// Trust level that this device assigns to a peer. Set unilaterally; the peer may assign a
 /// different level to us.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Trust {
     #[default]
     Untrusted,
@@ -42,7 +70,7 @@ pub enum Trust {
 }
 
 /// What kind of software runs on the peer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PeerKind {
     /// Lobbit on a Mac.
     Native,
@@ -93,7 +121,7 @@ pub struct PeerAnnouncement {
 }
 
 /// What this device remembers about a peer.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PeerRecord {
     pub fingerprint: Fingerprint,
     pub alias: String,
@@ -127,7 +155,7 @@ impl PeerRecord {
 }
 
 /// A file staged on local disk, either by the transport (incoming) or by the user (outgoing).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileContent {
     pub name: String,
     pub size: u64,
@@ -135,7 +163,7 @@ pub struct FileContent {
 }
 
 /// What is being transferred.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Content {
     File(FileContent),
     Text(String),
@@ -239,13 +267,13 @@ impl Default for Limits {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Direction {
     Incoming,
     Outgoing,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HistoryKind {
     /// A file in the file area. Only the path is kept, never a copy.
     File { name: String, path: PathBuf },
@@ -253,7 +281,7 @@ pub enum HistoryKind {
     Text(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoryEntry {
     pub direction: Direction,
     pub peer: Fingerprint,
@@ -275,10 +303,39 @@ pub struct PendingView {
     pub item: IncomingItem,
 }
 
+/// Result of a send request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendOutcome {
+    Delivered,
+    /// The peer is offline; the item waits in the outbox and is sent when it comes back.
+    Queued,
+}
+
+/// An item waiting in the outbox for a peer to come back online.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueuedItem {
+    pub to: Fingerprint,
+    /// Files are kept by path and read when they are finally sent.
+    pub content: Content,
+    pub queued_at: SystemTime,
+}
+
+/// One-off messages for the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Notice {
+    /// A queued file could not be sent, e.g. because it was deleted meanwhile.
+    SendFailed { peer: Fingerprint, name: String },
+    /// The same key is in use at two places at once, e.g. after cloning a virtual machine.
+    DuplicateIdentity { peer: Fingerprint },
+}
+
 /// Everything the island needs to draw itself.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct IslandState {
     pub peers: Vec<PeerView>,
     pub pending: Vec<PendingView>,
     pub history: Vec<HistoryEntry>,
+    pub queued: Vec<QueuedItem>,
+    /// Peers whose key was seen at two places at once.
+    pub conflicts: Vec<Fingerprint>,
 }

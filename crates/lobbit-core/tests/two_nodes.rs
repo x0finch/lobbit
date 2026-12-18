@@ -188,11 +188,95 @@ fn duplicate_aliases_get_a_fingerprint_suffix() {
 }
 
 #[test]
-fn offline_peer_cannot_be_reached() {
+fn offline_sends_are_queued_and_flushed_when_the_peer_returns() {
+    let p = pair();
+    let dir = std::env::temp_dir().join(format!("lobbit-queue-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let kept = dir.join("kept.txt");
+    let gone = dir.join("gone.txt");
+    std::fs::write(&kept, b"k").unwrap();
+    std::fs::write(&gone, b"g").unwrap();
+    let as_content = |path: &std::path::Path| {
+        Content::File(FileContent {
+            name: path.file_name().unwrap().to_string_lossy().into(),
+            size: 1,
+            path: path.to_path_buf(),
+        })
+    };
+
+    p.a.peer_lost(&p.fb);
+    assert_eq!(
+        block_on(p.a.send(&p.fb, as_content(&kept))).unwrap(),
+        SendOutcome::Queued
+    );
+    block_on(p.a.send(&p.fb, as_content(&gone))).unwrap();
+    block_on(p.a.send(&p.fb, Content::Text("later".into()))).unwrap();
+    assert_eq!(p.a.state().queued.len(), 3);
+
+    std::fs::remove_file(&gone).unwrap();
+    FakeNetwork::new().link(&p.a, "MacBook", &p.b, "VM");
+    block_on(p.a.flush(&p.fb));
+
+    assert!(p.a.state().queued.is_empty());
+    let pending: Vec<_> =
+        p.b.state()
+            .pending
+            .into_iter()
+            .map(|v| v.item.content)
+            .collect();
+    assert_eq!(pending.len(), 2, "the kept file and the text arrive");
+    assert!(matches!(
+        &p.a_probe.presenter.notices()[..],
+        [Notice::SendFailed { name, .. }] if name == "gone.txt"
+    ));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn queue_expires() {
     let p = pair();
     p.a.peer_lost(&p.fb);
+    block_on(p.a.send(&p.fb, Content::Text("old".into()))).unwrap();
+    p.a.expire_queue(std::time::Duration::ZERO);
+    assert!(p.a.state().queued.is_empty());
+    assert_eq!(p.a_probe.presenter.notices().len(), 1);
+}
+
+#[test]
+fn duplicate_identity_is_reported_once() {
+    let p = pair();
+    p.a.identity_conflict(&p.fb);
+    p.a.identity_conflict(&p.fb);
+    assert_eq!(
+        p.a_probe.presenter.notices(),
+        vec![Notice::DuplicateIdentity { peer: p.fb }]
+    );
+    assert_eq!(p.a.state().conflicts, vec![p.fb]);
+}
+
+#[test]
+fn precheck_refuses_blocked_senders_before_any_bytes_move() {
+    let p = pair();
+    let content = file("big", 1);
+    assert!(p.b.precheck(&p.fa, &content, Origin::Manual).is_ok());
+    p.b.block(&p.fa).unwrap();
     assert!(matches!(
-        block_on(p.a.send(&p.fb, file("x", 1))),
-        Err(Error::Offline)
+        p.b.precheck(&p.fa, &content, Origin::Manual),
+        Err(Error::Rejected(RejectReason::Blocked))
     ));
+}
+
+#[test]
+fn accepting_content_from_an_unknown_sender_works() {
+    let (b, probe) = memory_node(Fingerprint([2; 32]));
+    let stranger = Fingerprint([9; 32]);
+    b.receive(IncomingItem {
+        sender: stranger,
+        content: Content::Text("hi".into()),
+        origin: Origin::Manual,
+    })
+    .unwrap();
+    let id = b.state().pending[0].id;
+    b.accept(id).unwrap();
+    assert_eq!(probe.pasteboard.text().as_deref(), Some("hi"));
 }
