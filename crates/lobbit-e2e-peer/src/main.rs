@@ -86,7 +86,9 @@ async fn main() {
     });
     println!("send hello.txt: {:?}", rt.node().send(&app, content).await);
 
-    for n in 0.. {
+    let mut n: u64 = 0;
+    loop {
+        n += 1;
         tokio::time::sleep(Duration::from_secs(2)).await;
         let text = format!("e2e-text-{n}");
         let result = rt.node().send(&app, Content::Text(text.clone())).await;
