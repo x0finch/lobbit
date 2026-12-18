@@ -204,6 +204,7 @@ struct DeviceDetail: View {
             }
             Text("Manually sent text from a trusted device always goes to the clipboard; these switches only control automatic sync.")
                 .font(.caption2).foregroundColor(muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).stroke(line))
