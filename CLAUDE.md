@@ -23,7 +23,8 @@ The requirements doc is the source of truth: https://claude.ai/artifact/C8WnqFdu
 - **Rust core** (`crates/`): discovery, protocol, trust policy, storage. No UI dependencies.
 - **Native shell** (`macos/`): Swift + AppKit, draws the notch island and bridges system APIs (drag and drop, hover, pasteboard, Keychain, quarantine). Talks to the core through UniFFI. No business logic in the shell.
 - Core layers are traits, so each can be swapped for an in-memory fake in tests:
-  `Discovery`, `Peer`, `ReceivePolicy`, `Inbox`, `PendingStore`, `History`, `PeerRegistry`, `Presenter`.
+  `Discovery`, `Peer`, `ReceivePolicy`, `Inbox`, `PendingStore`, `History`, `PeerRegistry`, `Presenter`,
+  plus `Pasteboard`, a shell bridge the core needs to land text.
 - All received content goes through `ReceivePolicy`. Never add a path that lands content without it.
 
 ## Build
