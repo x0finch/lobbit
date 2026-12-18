@@ -46,6 +46,8 @@ pub struct FfiPeer {
     /// "untrusted", "trusted" or "blocked".
     pub trust: String,
     pub online: bool,
+    /// "LAN", "Added by address", or empty if not seen yet.
+    pub connection: String,
     pub auto_send: bool,
     pub auto_receive: bool,
     pub can_auto_sync: bool,
@@ -139,6 +141,11 @@ fn convert(state: &IslandState, info: &Info) -> FfiState {
             }
             .into(),
             online: p.online,
+            connection: match p.via {
+                Some(lobbit_core::Via::Lan) => "LAN".into(),
+                Some(lobbit_core::Via::Manual) => "Added by address".into(),
+                None => String::new(),
+            },
             auto_send: p.record.auto_send,
             auto_receive: p.record.auto_receive,
             can_auto_sync: p.record.can_auto_sync(),

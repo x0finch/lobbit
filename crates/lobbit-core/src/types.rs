@@ -80,7 +80,7 @@ pub enum PeerKind {
 }
 
 /// How the peer was found.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Via {
     /// LAN multicast discovery.
     Lan,
@@ -296,6 +296,8 @@ pub struct HistoryEntry {
 pub struct PeerView {
     pub record: PeerRecord,
     pub online: bool,
+    /// How the peer was last reached; `None` until it has been seen this session.
+    pub via: Option<Via>,
     /// Name to display: the alias, plus [`Fingerprint::short`] when another peer has the same alias.
     pub display_name: String,
 }
