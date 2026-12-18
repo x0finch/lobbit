@@ -29,3 +29,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+      - name: Multicast discovery test
+        # Depends on the runner's network allowing multicast; informative only.
+        continue-on-error: true
+        run: cargo test -p lobbit-net --test loopback -- --ignored
