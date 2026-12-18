@@ -35,6 +35,7 @@ pub struct Node {
     peers: Mutex<HashMap<Fingerprint, Arc<dyn Peer>>>,
     online: Mutex<HashSet<Fingerprint>>,
     conflicts: Mutex<HashSet<Fingerprint>>,
+    vias: Mutex<HashMap<Fingerprint, Via>>,
 }
 
 impl Node {
@@ -45,6 +46,7 @@ impl Node {
             peers: Mutex::new(HashMap::new()),
             online: Mutex::new(HashSet::new()),
             conflicts: Mutex::new(HashSet::new()),
+            vias: Mutex::new(HashMap::new()),
         }
     }
 
@@ -71,6 +73,7 @@ impl Node {
         self.parts.registry.put(record)?;
         self.lock_peers().insert(ann.fingerprint, peer);
         self.lock_online().insert(ann.fingerprint);
+        lock(&self.vias).insert(ann.fingerprint, ann.via);
         self.render();
         Ok(())
     }
@@ -385,6 +388,7 @@ impl Node {
     pub fn state(&self) -> IslandState {
         let records = self.parts.registry.all();
         let online = self.lock_online().clone();
+        let vias = lock(&self.vias).clone();
         let mut alias_count: HashMap<&str, usize> = HashMap::new();
         for r in &records {
             *alias_count.entry(r.alias.as_str()).or_default() += 1;
@@ -398,6 +402,7 @@ impl Node {
                     r.alias.clone()
                 },
                 online: online.contains(&r.fingerprint),
+                via: vias.get(&r.fingerprint).copied(),
                 record: r.clone(),
             })
             .collect();

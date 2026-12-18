@@ -125,9 +125,9 @@ struct DeviceChip: View {
                 Circle().fill(dot).frame(width: 10, height: 10)
             }
             Text(peer.name).font(.system(size: 10)).lineLimit(1).frame(width: 72)
-            if !peer.isNative {
-                Text("LocalSend").font(.system(size: 8)).foregroundColor(muted)
-            }
+            Text([peer.isNative ? nil : "LocalSend", peer.connection == "Added by address" ? "Remote" : nil]
+                    .compactMap { $0 }.joined(separator: " · "))
+                .font(.system(size: 8)).foregroundColor(muted)
             if peer.conflict {
                 Text("Key in use twice").font(.system(size: 8)).foregroundColor(.orange)
             }
@@ -161,6 +161,9 @@ struct DeviceDetail: View {
                 Text(peer.name).font(.headline)
                 Text(peer.isNative ? "Lobbit" : "LocalSend").font(.caption).foregroundColor(muted)
                 Text(peer.online ? "Online" : "Offline").font(.caption).foregroundColor(muted)
+                if !peer.connection.isEmpty {
+                    Text(peer.connection).font(.caption).foregroundColor(muted)
+                }
                 Spacer()
                 Text(peer.trust.capitalized).font(.caption).foregroundColor(muted)
             }
