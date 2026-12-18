@@ -136,6 +136,10 @@ struct DeviceChip: View {
         .onTapGesture {
             model.selected = model.selected == peer.fingerprint ? nil : peer.fingerprint
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("device-\(peer.name)")
+        .accessibilityAction { model.selected = model.selected == peer.fingerprint ? nil : peer.fingerprint }
         .onHover { inside in
             if inside {
                 model.hover(device: peer.fingerprint)
@@ -166,6 +170,7 @@ struct DeviceDetail: View {
                 }
                 Spacer()
                 Text(peer.trust.capitalized).font(.caption).foregroundColor(muted)
+                    .accessibilityIdentifier("trust-state")
             }
             HStack {
                 Button("Send clipboard") { model.pasteTo(peer.fingerprint) }
@@ -177,6 +182,7 @@ struct DeviceDetail: View {
                     Button("Unblock") { model.unblock(peer.fingerprint) }
                 default:
                     Button("Trust…") { model.beginTrust(peer.fingerprint) }
+                        .accessibilityIdentifier("trust-begin")
                     Button("Block") { model.block(peer.fingerprint) }
                 }
             }
@@ -216,6 +222,7 @@ struct TrustConfirm: View {
                 Text("\(peer.name) now shows a code. Trust it only if it matches:")
                     .font(.caption)
                 Text(code).font(.system(size: 28, weight: .bold, design: .monospaced))
+                    .accessibilityIdentifier("trust-code")
             } else {
                 Text("LocalSend devices cannot show a code. Lobbit will remember this device's certificate fingerprint:")
                     .font(.caption)
@@ -224,6 +231,7 @@ struct TrustConfirm: View {
             }
             HStack {
                 Button("Trust") { model.confirmTrust() }
+                    .accessibilityIdentifier("trust-confirm")
                 Button("Cancel") { model.confirming = nil }
             }
         }
@@ -264,11 +272,13 @@ struct PendingSection: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(item.label).lineLimit(1)
+                                .accessibilityIdentifier("pending-\(item.label)")
                             Text("\(item.senderName) · \(item.isFile ? "file" : "text")")
                                 .font(.caption).foregroundColor(muted)
                         }
                         Spacer()
                         Button("Accept") { model.accept(item.id) }
+                            .accessibilityIdentifier("accept-\(item.label)")
                         Button("Discard") { model.discard(item.id) }
                         Button("Block") { model.block(item.sender) }
                     }

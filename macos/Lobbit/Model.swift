@@ -15,6 +15,9 @@ final class IslandModel: ObservableObject {
     @Published var dragging = false
     @Published var addHost = ""
 
+    /// Keep the island open regardless of hover (end-to-end tests, snapshots).
+    var forcedOpen = false
+
     var app: LobbitApp?
     let pasteboard: PasteboardBridge
     private var hotKey: HotKey?
@@ -26,7 +29,7 @@ final class IslandModel: ObservableObject {
 
     /// Keep the island open while the user is in the middle of something.
     var pinned: Bool {
-        confirming != nil || incomingCode != nil || !addHost.isEmpty || dragging
+        forcedOpen || confirming != nil || incomingCode != nil || !addHost.isEmpty || dragging
     }
 
     var peers: [FfiPeer] { state?.peers ?? [] }

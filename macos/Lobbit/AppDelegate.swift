@@ -5,12 +5,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var model = IslandModel(pasteboard: pasteboard)
     private var island: IslandController?
     private var coreDelegate: CoreDelegate?
+    /// End-to-end test mode: fixed port 53399, no multicast, throwaway identity and data,
+    /// inbox at Downloads/Lobbit-e2e, island always open.
+    private let e2e: Bool
+
+    init(e2e: Bool) {
+        self.e2e = e2e
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         coreDelegate = CoreDelegate(model: model, pasteboard: pasteboard)
         startCore()
         pasteboard.onLocalCopy = { [weak self] text in self?.model.app?.localCopy(text: text) }
         pasteboard.startWatching()
+        model.forcedOpen = e2e
         island = IslandController(model: model)
         island?.onResetIdentity = { [weak self] in self?.resetIdentity() }
     }
@@ -38,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func makeConfig() throws -> FfiConfig {
+        if e2e { return try e2eConfig() }
         let identity: String
         if let data = Keychain.read("identity"), let pem = String(data: data, encoding: .utf8) {
             identity = pem
@@ -70,6 +80,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             pendingDir: pending.path,
             port: 53317,
             multicast: true
+        )
+    }
+
+    private func e2eConfig() throws -> FfiConfig {
+        let fm = FileManager.default
+        let run = fm.temporaryDirectory.appendingPathComponent("lobbit-e2e-\(UUID().uuidString)")
+        let inbox = fm.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Lobbit-e2e", isDirectory: true)
+        return FfiConfig(
+            alias: "E2E Mac",
+            deviceModel: Self.hardwareModel(),
+            identityPem: try generateIdentityPem(),
+            storageKey: generateStorageKey(),
+            dataDir: run.appendingPathComponent("data").path,
+            inboxDir: inbox.path,
+            pendingDir: run.appendingPathComponent("pending").path,
+            port: 53399,
+            multicast: false
         )
     }
 

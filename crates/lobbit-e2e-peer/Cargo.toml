@@ -1,0 +1,15 @@
+[package]
+name = "lobbit-e2e-peer"
+description = "A scripted peer for the UI end-to-end tests: connects to the app under test and sends a file and texts."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+lobbit-core = { path = "../lobbit-core" }
+lobbit-net = { path = "../lobbit-net" }
+lobbit-store = { path = "../lobbit-store" }
+tokio = { version = "1", features = ["full"] }

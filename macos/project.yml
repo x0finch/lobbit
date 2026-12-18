@@ -1,0 +1,54 @@
+# XcodeGen spec for the app and its UI tests. The CI build of the shipped app uses build.sh;
+# this project exists for XCUITest. Run macos/prepare-rust.sh first.
+name: Lobbit
+options:
+  bundleIdPrefix: dev.lobbit
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5"
+    ARCHS: arm64
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+targets:
+  Lobbit:
+    type: application
+    platform: macOS
+    sources:
+      - path: Lobbit
+      - path: ../build/gen/lobbit_ffi.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.lobbit.Lobbit
+        INFOPLIST_FILE: Info.plist
+        CODE_SIGN_ENTITLEMENTS: Lobbit.entitlements
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../build/gen
+        OTHER_SWIFT_FLAGS: -Xcc -fmodule-map-file=$(SRCROOT)/../build/gen/lobbit_ffiFFI.modulemap
+        OTHER_LDFLAGS: $(SRCROOT)/../target/release/liblobbit_ffi.a -liconv -lresolv
+    dependencies:
+      - sdk: Carbon.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: Security.framework
+  LobbitUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: LobbitUITests
+    dependencies:
+      - target: Lobbit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.lobbit.LobbitUITests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Lobbit
+schemes:
+  Lobbit:
+    build:
+      targets:
+        Lobbit: all
+        LobbitUITests: [test]
+    test:
+      targets:
+        - LobbitUITests

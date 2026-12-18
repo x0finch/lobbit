@@ -68,7 +68,53 @@ jobs:
         run: macos/build.sh
       - name: Show signature
         run: codesign -dv --entitlements - build/Lobbit.app 2>&1 | head -30
+      - name: Screenshots
+        run: |
+          OUT="$(build/Lobbit.app/Contents/MacOS/Lobbit --snapshot | tail -1)"
+          mkdir -p build/snapshots
+          cp "$OUT"/*.png build/snapshots/
+          ls -la build/snapshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ github.run_number }}
+          path: build/snapshots
       - uses: actions/upload-artifact@v4
         with:
           name: Lobbit-${{ github.run_number }}
           path: build/Lobbit.zip
+
+  e2e:
+    name: UI end-to-end (XCUITest)
+    runs-on: macos-latest
+    needs: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build Rust library, bindings and the scripted peer
+        run: |
+          macos/prepare-rust.sh
+          cargo build --release -p lobbit-e2e-peer
+      - name: Generate Xcode project
+        run: cd macos && xcodegen generate
+      - name: Run UI tests against the scripted peer
+        run: |
+          set -o pipefail
+          target/release/lobbit-e2e-peer 127.0.0.1:53399 > build/peer.log 2>&1 &
+          xcodebuild test \
+            -project macos/Lobbit.xcodeproj -scheme Lobbit \
+            -destination 'platform=macOS,arch=arm64' \
+            -resultBundlePath build/e2e.xcresult \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual 2>&1 | tail -120
+      - name: Peer log
+        if: always()
+        run: cat build/peer.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-${{ github.run_number }}
+          path: |
+            build/e2e.xcresult
+            build/peer.log
