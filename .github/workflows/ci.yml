@@ -33,3 +33,42 @@ jobs:
         # Depends on the runner's network allowing multicast; informative only.
         continue-on-error: true
         run: cargo test -p lobbit-net --test loopback -- --ignored
+
+  app:
+    name: App bundle
+    runs-on: macos-latest
+    needs: rust
+    env:
+      MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+      MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Import signing certificate
+        if: env.MACOS_CERT_P12 != ''
+        run: |
+          KC="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p ci "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p ci "$KC"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci "$KC"
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          security find-certificate -c "Lobbit Self-Signed" -p "$KC" > "$RUNNER_TEMP/cert.pem"
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign \
+            -k /Library/Keychains/System.keychain "$RUNNER_TEMP/cert.pem"
+          ID="$(security find-identity -p codesigning "$KC" | awk '/Lobbit Self-Signed/ {print $2; exit}')"
+          echo "CODESIGN_IDENTITY=$ID" >> "$GITHUB_ENV"
+          echo "CODESIGN_KEYCHAIN=$KC" >> "$GITHUB_ENV"
+      - name: Build
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: macos/build.sh
+      - name: Show signature
+        run: codesign -dv --entitlements - build/Lobbit.app 2>&1 | head -30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lobbit-${{ github.run_number }}
+          path: build/Lobbit.zip
