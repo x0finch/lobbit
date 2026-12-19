@@ -43,3 +43,45 @@ enum Keychain {
         SecItemDelete(query as CFDictionary)
     }
 }
+
+/// The app's two secrets, kept together in one Keychain item so that macOS asks at most once
+/// when a new build (with a new code signature) first reads them.
+struct Secrets: Codable {
+    var identity: String
+    var storageKey: Data
+
+    private static let account = "secrets"
+
+    /// Load the combined item; migrate the two items older builds wrote; or create new secrets.
+    static func load() throws -> Secrets {
+        if let data = Keychain.read(account),
+           let secrets = try? JSONDecoder().decode(Secrets.self, from: data),
+           secrets.storageKey.count == 32 {
+            return secrets
+        }
+        let identity: String
+        if let data = Keychain.read("identity"), let pem = String(data: data, encoding: .utf8) {
+            identity = pem
+        } else {
+            identity = try generateIdentityPem()
+        }
+        let key: Data
+        if let stored = Keychain.read("storage-key"), stored.count == 32 {
+            key = stored
+        } else {
+            key = generateStorageKey()
+        }
+        let secrets = Secrets(identity: identity, storageKey: key)
+        if secrets.save() {
+            Keychain.delete("identity")
+            Keychain.delete("storage-key")
+        }
+        return secrets
+    }
+
+    @discardableResult
+    func save() -> Bool {
+        guard let data = try? JSONEncoder().encode(self) else { return false }
+        return Keychain.write(Self.account, data)
+    }
+}

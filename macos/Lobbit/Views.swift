@@ -156,6 +156,13 @@ struct DeviceChip: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("device-\(peer.name)")
         .accessibilityAction { model.selected = model.selected == peer.fingerprint ? nil : peer.fingerprint }
+        .background(GeometryReader { geometry in
+            Color.clear
+                .onAppear { model.chipFrames[peer.fingerprint] = geometry.frame(in: .global) }
+                .onChange(of: geometry.frame(in: .global)) { _, frame in
+                    model.chipFrames[peer.fingerprint] = frame
+                }
+        })
         .onHover { inside in
             if inside {
                 model.hover(device: peer.fingerprint)
@@ -426,8 +433,35 @@ struct Footer: View {
                 Text("\(state.meName) · \(String(state.meFingerprint.prefix(8)).uppercased())")
                     .font(.caption2).foregroundColor(muted)
             }
+            DiscoveryLine(model: model)
         }
         .controlSize(.small)
         .font(.system(size: 12))
+    }
+}
+
+/// One or two lines on what discovery is doing, so "why can't I see it?" has an answer.
+struct DiscoveryLine: View {
+    @ObservedObject var model: IslandModel
+    private let timer = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let d = model.discovery {
+                let port = d.port == d.preferredPort
+                    ? "Port \(d.port)"
+                    : "Port \(d.preferredPort) is in use, using \(d.port)"
+                let lan = d.multicast ? (d.interfaces.isEmpty ? "no network" : d.interfaces.joined(separator: ", ")) : "LAN discovery off"
+                Text("\(port) · \(lan)\(d.visibleToAll ? "" : " · hidden")")
+                Text(d.heard.isEmpty ? "Heard no devices yet" : "Heard: " + d.heard.joined(separator: ", "))
+                    .lineLimit(2)
+            }
+        }
+        .font(.caption2)
+        .foregroundColor(Color.white.opacity(0.5))
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("discovery-status")
+        .onAppear { model.refreshDiscovery() }
+        .onReceive(timer) { _ in model.refreshDiscovery() }
     }
 }

@@ -46,7 +46,7 @@ final class Updater: NSObject, SPUStandardUserDriverDelegate {
     ) {
         guard !handleShowingUpdate else { return }
         DispatchQueue.main.async {
-            self.model?.availableUpdate = update.displayVersionString
+            self.model?.availableUpdate = "\(update.displayVersionString) (\(update.versionString))"
         }
     }
 

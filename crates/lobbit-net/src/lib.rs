@@ -10,4 +10,4 @@ pub mod server;
 pub mod tls;
 
 pub use identity::Identity;
-pub use runtime::{Config, Runtime, Shell};
+pub use runtime::{Config, DiscoveryStatus, Runtime, Shell};

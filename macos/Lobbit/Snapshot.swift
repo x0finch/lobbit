@@ -67,7 +67,7 @@ enum Snapshot {
             m.incomingCode = ("macOS VM", "4821")
         }, expanded: true),
         Scene(name: "08-update-available", size: IslandController.expandedSize, configure: { m in
-            m.availableUpdate = "0.1.0 (5)"
+            m.availableUpdate = "0.1.0 (6)"
             m.canCheckForUpdates = true
         }, expanded: true),
         Scene(name: "07-notice-and-conflict", size: IslandController.expandedSize, configure: { m in
@@ -85,6 +85,10 @@ enum Snapshot {
         for scene in scenes {
             let model = IslandModel(pasteboard: PasteboardBridge())
             model.state = sampleState()
+            model.discovery = FfiDiscovery(
+                port: 53318, preferredPort: 53318, multicast: true, visibleToAll: true,
+                interfaces: ["en0 192.168.1.20", "bridge100 192.168.64.1"],
+                heard: ["macOS VM (192.168.64.3) 4s ago", "iPhone (192.168.1.31) 12s ago"])
             model.expanded = scene.expanded
             model.forcedOpen = true
             scene.configure(model)

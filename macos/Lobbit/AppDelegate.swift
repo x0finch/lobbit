@@ -44,27 +44,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func resetIdentity() {
         model.app?.stop()
         model.app = nil
-        Keychain.delete("identity")
+        if var secrets = try? Secrets.load() {
+            secrets.identity = (try? generateIdentityPem()) ?? secrets.identity
+            secrets.save()
+        }
         startCore()
         model.show("This Mac has a new identity. Other devices must trust it again.")
     }
 
     private func makeConfig() throws -> FfiConfig {
         if e2e { return try e2eConfig() }
-        let identity: String
-        if let data = Keychain.read("identity"), let pem = String(data: data, encoding: .utf8) {
-            identity = pem
-        } else {
-            identity = try generateIdentityPem()
-            Keychain.write("identity", Data(identity.utf8))
-        }
-        let key: Data
-        if let stored = Keychain.read("storage-key"), stored.count == 32 {
-            key = stored
-        } else {
-            key = generateStorageKey()
-            Keychain.write("storage-key", key)
-        }
+        let secrets = try Secrets.load()
+        let identity = secrets.identity
+        let key = secrets.storageKey
 
         let fm = FileManager.default
         let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -81,7 +73,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             dataDir: support.path,
             inboxDir: inbox.path,
             pendingDir: pending.path,
-            port: 53317,
+            // 53318 leaves LocalSend's 53317 free for LocalSend on the same Mac.
+            port: 53318,
             multicast: true
         )
     }
