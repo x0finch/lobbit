@@ -5,7 +5,7 @@ use std::{
 
 use lobbit_core::{FileContent, Inbox, Result};
 
-/// Lands files in the inbox folder (Downloads/Lobbit by default).
+/// Lands files in the inbox folder (the app's private Inbox folder on macOS).
 pub struct FsInbox {
     dir: PathBuf,
 }

@@ -45,7 +45,7 @@ struct Device {
 async fn device(alias: &str) -> Device {
     let dir = tempfile::tempdir().unwrap();
     let screen = Arc::new(Screen::default());
-    let inbox = dir.path().join("Downloads/Lobbit");
+    let inbox = dir.path().join("Inbox");
     let rt = Runtime::start(
         Config {
             alias: alias.into(),

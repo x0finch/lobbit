@@ -6,7 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var island: IslandController?
     private var coreDelegate: CoreDelegate?
     /// End-to-end test mode: fixed port 53399, no multicast, throwaway identity and data,
-    /// inbox at Downloads/Lobbit-e2e, island always open.
+    /// island always open.
     private let e2e: Bool
 
     init(e2e: Bool) {
@@ -66,8 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let fm = FileManager.default
         let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Lobbit", isDirectory: true)
-        let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Lobbit", isDirectory: true)
+        // Private to the app; users take files out by dragging them from the island.
+        let inbox = support.appendingPathComponent("Inbox", isDirectory: true)
         let pending = fm.temporaryDirectory.appendingPathComponent("Lobbit-pending", isDirectory: true)
 
         return FfiConfig(
@@ -76,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             identityPem: identity,
             storageKey: key,
             dataDir: support.path,
-            inboxDir: downloads.path,
+            inboxDir: inbox.path,
             pendingDir: pending.path,
             port: 53317,
             multicast: true
@@ -86,8 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func e2eConfig() throws -> FfiConfig {
         let fm = FileManager.default
         let run = fm.temporaryDirectory.appendingPathComponent("lobbit-e2e-\(UUID().uuidString)")
-        let inbox = fm.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Lobbit-e2e", isDirectory: true)
+        let inbox = run.appendingPathComponent("Inbox", isDirectory: true)
         return FfiConfig(
             alias: "E2E Mac",
             deviceModel: Self.hardwareModel(),

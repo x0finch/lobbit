@@ -47,7 +47,7 @@ pub struct Config {
     pub storage_key: Key,
     /// App data: registry, history, outbox, manual addresses.
     pub data_dir: PathBuf,
-    /// Where landed files go (Downloads/Lobbit).
+    /// Where landed files go. Private to the app; users drag files out of the island.
     pub inbox_dir: PathBuf,
     /// Private staging area for incoming files; cleared on start.
     pub pending_dir: PathBuf,

@@ -117,7 +117,6 @@ impl PendingStore for FsPending {
             .lock()
             .unwrap()
             .iter()
-            .rev()
             .map(|e| PendingView {
                 id: e.id,
                 item: e.item.clone(),
