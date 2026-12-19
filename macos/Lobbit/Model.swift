@@ -18,6 +18,13 @@ final class IslandModel: ObservableObject {
     /// Version of an update found in the background, shown on the island until handled.
     @Published var availableUpdate: String?
     var canCheckForUpdates = false
+    /// Discovery status line, refreshed while the island is open.
+    @Published var discovery: FfiDiscovery?
+
+    func refreshDiscovery() {
+        guard let app = app else { return }
+        discovery = app.discoveryStatus()
+    }
     var onCheckForUpdates: (() -> Void)?
 
     /// Keep the island open regardless of hover (end-to-end tests, snapshots).
@@ -138,7 +145,8 @@ final class IslandModel: ObservableObject {
     func addDevice() {
         let parts = addHost.trimmingCharacters(in: .whitespaces).split(separator: ":")
         guard let host = parts.first.map(String.init), !host.isEmpty else { return }
-        let port = parts.count > 1 ? UInt16(parts[1]) ?? 53317 : 53317
+        // No port given: Lobbit's 53318, then LocalSend's 53317.
+        let port = parts.count > 1 ? UInt16(parts[1]) ?? 0 : 0
         app?.addAddress(host: host, port: port)
         addHost = ""
         show("Looking for \(host)…")

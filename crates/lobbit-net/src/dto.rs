@@ -6,7 +6,10 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL_VERSION: &str = "2.1";
+/// LocalSend's port: multicast discovery always uses it.
 pub const DEFAULT_PORT: u16 = 53317;
+/// Lobbit receives on this port, so LocalSend on the same Mac can keep 53317.
+pub const LOBBIT_PORT: u16 = 53318;
 pub const MULTICAST_ADDR: std::net::Ipv4Addr = std::net::Ipv4Addr::new(224, 0, 0, 167);
 /// Texts up to this size travel inline in the `preview` field, as LocalSend does.
 pub const MAX_INLINE_TEXT: usize = 16 * 1024;

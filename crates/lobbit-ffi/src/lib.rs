@@ -95,6 +95,18 @@ pub struct FfiState {
     pub queued: Vec<FfiQueued>,
 }
 
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct FfiDiscovery {
+    pub port: u16,
+    pub preferred_port: u16,
+    pub multicast: bool,
+    pub visible_to_all: bool,
+    /// "en0 192.168.1.5"
+    pub interfaces: Vec<String>,
+    /// "macOS VM (192.168.64.3) 4s ago"
+    pub heard: Vec<String>,
+}
+
 /// Implemented in Swift. Calls arrive on background threads.
 #[uniffi::export(with_foreign)]
 pub trait ShellDelegate: Send + Sync {
@@ -342,6 +354,27 @@ impl LobbitApp {
         self.runtime.port()
     }
 
+    /// For the status line under the island: port, interfaces, who was heard recently.
+    pub fn discovery_status(&self) -> FfiDiscovery {
+        let s = self.runtime.status();
+        FfiDiscovery {
+            port: s.port,
+            preferred_port: s.preferred_port,
+            multicast: s.multicast,
+            visible_to_all: s.visible_to_all,
+            interfaces: s
+                .interfaces
+                .iter()
+                .map(|(name, ip)| format!("{name} {ip}"))
+                .collect(),
+            heard: s
+                .heard
+                .iter()
+                .map(|(alias, ip, secs)| format!("{alias} ({ip}) {secs}s ago"))
+                .collect(),
+        }
+    }
+
     /// Send files or folders. Runs in the background; failures arrive as notices.
     pub fn send_paths(&self, to: String, paths: Vec<String>) {
         let Ok(fp) = parse_fp(&to) else { return };
@@ -471,7 +504,8 @@ impl LobbitApp {
         self.push_state();
     }
 
-    /// Add a device by host name or IP, e.g. a Mac mini over Tailscale.
+    /// Add a device by host name or IP, e.g. a Mac mini over Tailscale. Port 0 tries 53318,
+    /// then 53317.
     pub fn add_address(&self, host: String, port: u16) {
         let rt = self.runtime.clone();
         let delegate = self.delegate.clone();

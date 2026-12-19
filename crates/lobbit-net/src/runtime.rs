@@ -51,7 +51,8 @@ pub struct Config {
     pub inbox_dir: PathBuf,
     /// Private staging area for incoming files; cleared on start.
     pub pending_dir: PathBuf,
-    /// TCP port. 53317 is LocalSend's; if it is taken, any free port is used. 0 means any.
+    /// TCP port to receive on (the app uses 53318). If it is taken, any free port is used.
+    /// 0 means any.
     pub port: u16,
     /// Join LAN multicast discovery. Off in tests.
     pub multicast: bool,
@@ -82,6 +83,24 @@ pub struct Runtime {
     manual_file: PathBuf,
     udp: Option<Arc<UdpSocket>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
+    preferred_port: u16,
+    /// Who we heard on the multicast group, for the status line.
+    heard: Mutex<HashMap<IpAddr, (String, Instant)>>,
+    /// Addresses probed because their fingerprint was not a certificate hash.
+    probed: Mutex<HashMap<IpAddr, Instant>>,
+}
+
+/// What discovery is doing, for the island's status line.
+#[derive(Clone, Debug)]
+pub struct DiscoveryStatus {
+    pub port: u16,
+    pub preferred_port: u16,
+    pub multicast: bool,
+    pub visible_to_all: bool,
+    /// (interface name, IPv4 address)
+    pub interfaces: Vec<(String, Ipv4Addr)>,
+    /// (alias, address, seconds ago), most recent first
+    pub heard: Vec<(String, IpAddr, u64)>,
 }
 
 /// Lets the node own the registry while the runtime can still read it.
@@ -97,6 +116,32 @@ impl PeerRegistry for SharedRegistry {
     fn all(&self) -> Vec<lobbit_core::PeerRecord> {
         self.0.all()
     }
+}
+
+fn named_ipv4_interfaces() -> Vec<(String, Ipv4Addr)> {
+    if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|i| match i.ip() {
+            IpAddr::V4(ip) if !ip.is_loopback() => Some((i.name, ip)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether `ip` belongs to this machine.
+fn is_local(ip: IpAddr) -> bool {
+    ip.is_loopback()
+        || if_addrs::get_if_addrs()
+            .unwrap_or_default()
+            .iter()
+            .any(|i| i.ip() == ip)
+}
+
+/// LocalSend running on this same machine is of no use next to Lobbit, so it is not listed.
+/// Native peers on this machine (tests, a second instance) and manual addresses are kept.
+fn hide_local_localsend(kind: PeerKind, via: Via, local: bool) -> bool {
+    kind == PeerKind::LocalSend && via == Via::Lan && local
 }
 
 fn ipv4_interfaces() -> Vec<Ipv4Addr> {
@@ -229,6 +274,9 @@ impl Runtime {
             manual_file,
             udp,
             tasks: Mutex::new(Vec::new()),
+            preferred_port: config.port,
+            heard: Mutex::new(HashMap::new()),
+            probed: Mutex::new(HashMap::new()),
         });
 
         let mut tasks = Vec::new();
@@ -298,6 +346,27 @@ impl Runtime {
         self.port
     }
 
+    pub fn status(&self) -> DiscoveryStatus {
+        let now = Instant::now();
+        let mut heard: Vec<_> = self
+            .heard
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(ip, (alias, at))| (alias.clone(), *ip, now.duration_since(*at).as_secs()))
+            .collect();
+        heard.sort_by_key(|h| h.2);
+        heard.truncate(5);
+        DiscoveryStatus {
+            port: self.port,
+            preferred_port: self.preferred_port,
+            multicast: self.udp.is_some(),
+            visible_to_all: !self.added_only(),
+            interfaces: named_ipv4_interfaces(),
+            heard,
+        }
+    }
+
     pub fn fingerprint(&self) -> Fingerprint {
         self.identity.fingerprint()
     }
@@ -320,8 +389,23 @@ impl Runtime {
         }
     }
 
-    /// Add a device by address (e.g. a Tailscale IP) and remember it.
+    /// Add a device by address (e.g. a Tailscale IP) and remember it. Port 0 tries Lobbit's
+    /// port, then LocalSend's.
     pub async fn add_address(
+        self: &Arc<Self>,
+        host: &str,
+        port: u16,
+    ) -> Result<Fingerprint, String> {
+        if port != 0 {
+            return self.add_address_on(host, port).await;
+        }
+        match self.add_address_on(host, LOBBIT_PORT).await {
+            Ok(fp) => Ok(fp),
+            Err(_) => self.add_address_on(host, DEFAULT_PORT).await,
+        }
+    }
+
+    async fn add_address_on(
         self: &Arc<Self>,
         host: &str,
         port: u16,
@@ -360,9 +444,12 @@ impl Runtime {
             return Err(format!("unexpected status {}", resp.status));
         }
         let info: DeviceInfo = serde_json::from_slice(&resp.body).map_err(|e| e.to_string())?;
-        // The certificate decides; a peer claiming another fingerprint is refused.
-        if Fingerprint::from_hex(&info.fingerprint) != Some(resp.server) {
-            return Err("fingerprint does not match certificate".into());
+        // The certificate decides. A peer claiming a different certificate hash is refused; a
+        // fingerprint that is not a hash at all (the protocol allows any string) is ignored.
+        if let Some(claimed) = Fingerprint::from_hex(&info.fingerprint) {
+            if claimed != resp.server {
+                return Err("fingerprint does not match certificate".into());
+            }
         }
         let mut info = info;
         info.port = Some(addr.port());
@@ -402,18 +489,34 @@ impl Runtime {
             let Ok(info) = serde_json::from_slice::<DeviceInfo>(&buf[..n]) else {
                 continue;
             };
-            let Some(fp) = Fingerprint::from_hex(&info.fingerprint) else {
+            if info.protocol.as_deref().is_some_and(|p| p != "https") {
                 continue; // plain-HTTP LocalSend devices are not supported
+            }
+            let ip = from.ip();
+            let port = info.port.unwrap_or(DEFAULT_PORT);
+            if info.fingerprint != self.fingerprint().to_hex() {
+                self.heard
+                    .lock()
+                    .unwrap()
+                    .insert(ip, (info.alias.clone(), Instant::now()));
+            }
+            let Some(fp) = Fingerprint::from_hex(&info.fingerprint) else {
+                // Not a certificate hash: connect and learn the fingerprint from the certificate.
+                if !self.added_only() && self.should_probe(ip) {
+                    let rt = self.clone();
+                    let hints = hints.clone();
+                    let announce = info.announce == Some(true);
+                    tokio::spawn(async move { rt.answer(ip, port, None, announce, hints).await });
+                }
+                continue;
             };
             if self.added_only() && !self.is_added(&fp) && fp != self.fingerprint() {
                 continue;
             }
             if info.announce == Some(true) && fp != self.fingerprint() {
                 let rt = self.clone();
-                let ip = from.ip();
-                let port = info.port.unwrap_or(DEFAULT_PORT);
                 let hints = hints.clone();
-                tokio::spawn(async move { rt.answer(ip, port, fp, hints).await });
+                tokio::spawn(async move { rt.answer(ip, port, Some(fp), true, hints).await });
             }
             let _ = hints.send(Hint {
                 info,
@@ -423,19 +526,34 @@ impl Runtime {
         }
     }
 
-    /// Answer an announcement with a register request, falling back to a UDP reply.
+    /// At most one probe per address every 30 seconds.
+    fn should_probe(&self, ip: IpAddr) -> bool {
+        let mut probed = self.probed.lock().unwrap();
+        let now = Instant::now();
+        match probed.get(&ip) {
+            Some(at) if now.duration_since(*at) < PROBE_EVERY => false,
+            _ => {
+                probed.insert(ip, now);
+                true
+            }
+        }
+    }
+
+    /// Register with a device, pinning its fingerprint when known. If it was an announcement
+    /// and the register fails, reply over UDP instead.
     async fn answer(
         self: Arc<Self>,
         ip: IpAddr,
         port: u16,
-        fp: Fingerprint,
+        fp: Option<Fingerprint>,
+        announce: bool,
         hints: mpsc::UnboundedSender<Hint>,
     ) {
         let body = client::json_body(&(self.me)());
         let resp = client::request(
             &self.identity,
             SocketAddr::new(ip, port),
-            Some(fp),
+            fp,
             Method::POST,
             path::REGISTER,
             body,
@@ -453,6 +571,7 @@ impl Runtime {
                     });
                 }
             }
+            _ if !announce => {}
             _ => {
                 let mut info = (self.me)();
                 info.announce = Some(false);
@@ -520,6 +639,9 @@ impl Runtime {
         } else {
             PeerKind::LocalSend
         };
+        if hide_local_localsend(kind, via, is_local(hint.ip)) {
+            return;
+        }
         let ann = PeerAnnouncement {
             fingerprint: fp,
             alias: hint.info.alias.clone(),
@@ -552,5 +674,22 @@ impl Runtime {
         for fp in lost {
             self.node.peer_lost(&fp);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_localsend_found_on_this_machine_is_hidden() {
+        assert!(hide_local_localsend(PeerKind::LocalSend, Via::Lan, true));
+        assert!(!hide_local_localsend(PeerKind::LocalSend, Via::Lan, false));
+        assert!(!hide_local_localsend(
+            PeerKind::LocalSend,
+            Via::Manual,
+            true
+        ));
+        assert!(!hide_local_localsend(PeerKind::Native, Via::Lan, true));
     }
 }
