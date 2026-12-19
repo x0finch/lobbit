@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Lobbit</title>
+    <item>
+      <title>Lobbit v0.1.0-build.5</title>
+      <pubDate>Sat, 19 Dec 2026 04:32:11 +0000</pubDate>
+      <sparkle:version>5</sparkle:version>
+      <sparkle:shortVersionString>0.1.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/x0finch/lobbit/releases/tag/v0.1.0-build.5</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/x0finch/lobbit/releases/download/v0.1.0-build.5/Lobbit-v0.1.0-build.5.dmg" sparkle:edSignature="wnFu/qrlNXVTFMwIgTGbNzn+cm7KtXAzYCqZXQUL7V9fG4Yrm0JehQ2WXaa0K74kllk0wj+I67nXHjVllDUGAg==" length="6091577" type="application/octet-stream"/>
+    </item>
+  </channel>
+</rss>
