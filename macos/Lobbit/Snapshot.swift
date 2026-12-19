@@ -66,6 +66,10 @@ enum Snapshot {
         Scene(name: "06-incoming-short-code", size: IslandController.expandedSize, configure: { m in
             m.incomingCode = ("macOS VM", "4821")
         }, expanded: true),
+        Scene(name: "08-update-available", size: IslandController.expandedSize, configure: { m in
+            m.availableUpdate = "0.1.0 (5)"
+            m.canCheckForUpdates = true
+        }, expanded: true),
         Scene(name: "07-notice-and-conflict", size: IslandController.expandedSize, configure: { m in
             m.notice = "Could not send \"notes.txt\"."
             m.state?.selfConflict = true

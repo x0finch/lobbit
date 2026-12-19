@@ -5,6 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var model = IslandModel(pasteboard: pasteboard)
     private var island: IslandController?
     private var coreDelegate: CoreDelegate?
+    private var updater: Updater?
     /// End-to-end test mode: fixed port 53399, no multicast, throwaway identity and data,
     /// island always open.
     private let e2e: Bool
@@ -20,6 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pasteboard.onLocalCopy = { [weak self] text in self?.model.app?.localCopy(text: text) }
         pasteboard.startWatching()
         model.forcedOpen = e2e
+        updater = Updater(model: model, enabled: !e2e)
+        model.onCheckForUpdates = { [weak self] in self?.updater?.checkForUpdates() }
         island = IslandController(model: model)
         island?.onResetIdentity = { [weak self] in self?.resetIdentity() }
     }

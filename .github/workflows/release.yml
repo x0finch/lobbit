@@ -26,6 +26,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --workspace
+      - name: Require the update key
+        run: |
+          [[ -n "$(tr -d '[:space:]' < macos/sparkle-public-key.txt)" ]] \
+            || { echo "macos/sparkle-public-key.txt is empty" >&2; exit 1; }
       - name: Import signing certificate
         env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
@@ -46,11 +50,55 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
         run: |
           VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' build/Lobbit.app/Contents/Info.plist)"
-          TAG="v${VERSION}-build.${{ github.run_number }}"
-          mv build/Lobbit.dmg "build/Lobbit-${TAG}.dmg"
+          BUILD="${{ github.run_number }}"
+          TAG="v${VERSION}-build.${BUILD}"
+          DMG="Lobbit-${TAG}.dmg"
+          mv build/Lobbit.dmg "build/${DMG}"
+
+          # Sparkle update feed: one item, the build just made, signed with the update key.
+          KEYFILE="$RUNNER_TEMP/sparkle.key"
+          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > "$KEYFILE"
+          SIG="$(build/sparkle/bin/sign_update --ed-key-file "$KEYFILE" "build/${DMG}")"
+          rm -f "$KEYFILE"
+          [[ "$SIG" == *edSignature=* ]] || { echo "sign_update failed: $SIG" >&2; exit 1; }
+          URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${DMG}"
+          cat > build/appcast.xml <<XML
+          <?xml version="1.0" encoding="utf-8"?>
+          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+            <channel>
+              <title>Lobbit</title>
+              <item>
+                <title>Lobbit ${TAG}</title>
+                <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
+                <sparkle:version>${BUILD}</sparkle:version>
+                <sparkle:shortVersionString>${VERSION}</sparkle:shortVersionString>
+                <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+                <sparkle:releaseNotesLink>https://github.com/${{ github.repository }}/releases/tag/${TAG}</sparkle:releaseNotesLink>
+                <enclosure url="${URL}" ${SIG} type="application/octet-stream"/>
+              </item>
+            </channel>
+          </rss>
+          XML
+          xmllint --noout build/appcast.xml
           gh release create "$TAG" "build/Lobbit-${TAG}.dmg" \
             --target "${{ github.sha }}" --prerelease \
             --title "Lobbit ${TAG}" \
             --notes "Signed with the Lobbit self-signed identity. Open the disk image and drag Lobbit to Applications. First launch: System Settings → Privacy & Security → Open Anyway. See docs/manual-testing.md."
+
+          # Publish the feed only after the release (and its download URL) exists.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch --depth=1 origin appcast; then
+            git worktree add ../feed origin/appcast
+          else
+            git worktree add --detach ../feed
+            (cd ../feed && git checkout --orphan appcast && git rm -rfq .)
+          fi
+          cp build/appcast.xml ../feed/appcast.xml
+          cd ../feed
+          git add appcast.xml
+          git commit -qm "Appcast for ${TAG}"
+          git push -q origin HEAD:appcast

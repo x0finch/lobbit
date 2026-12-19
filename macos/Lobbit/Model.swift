@@ -15,6 +15,11 @@ final class IslandModel: ObservableObject {
     @Published var dragging = false
     @Published var addHost = ""
 
+    /// Version of an update found in the background, shown on the island until handled.
+    @Published var availableUpdate: String?
+    var canCheckForUpdates = false
+    var onCheckForUpdates: (() -> Void)?
+
     /// Keep the island open regardless of hover (end-to-end tests, snapshots).
     var forcedOpen = false
 
