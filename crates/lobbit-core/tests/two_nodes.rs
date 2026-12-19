@@ -280,3 +280,51 @@ fn accepting_content_from_an_unknown_sender_works() {
     b.accept(id).unwrap();
     assert_eq!(probe.pasteboard.text().as_deref(), Some("hi"));
 }
+
+#[test]
+fn a_failed_accept_keeps_the_item_pending() {
+    struct Broken;
+    impl Inbox for Broken {
+        fn land(&self, _file: FileContent, _quarantine: bool) -> Result<std::path::PathBuf> {
+            Err(Error::Io(std::io::Error::from_raw_os_error(1)))
+        }
+    }
+    let node = Node::new(
+        Fingerprint([2; 32]),
+        Parts {
+            policy: Box::new(DefaultPolicy::default()),
+            inbox: Box::new(Broken),
+            pending: Box::new(MemoryPending::default()),
+            history: Box::new(MemoryHistory::default()),
+            registry: Box::new(MemoryRegistry::default()),
+            outbox: Box::new(MemoryOutbox::default()),
+            pasteboard: Box::new(NullPasteboard),
+            presenter: Box::new(NullPresenter),
+        },
+    );
+    node.receive(IncomingItem {
+        sender: Fingerprint([9; 32]),
+        content: file("a.txt", 1),
+        origin: Origin::Manual,
+    })
+    .unwrap();
+    let id = node.state().pending[0].id;
+    assert!(node.accept(id).is_err());
+    let pending = node.state().pending;
+    assert_eq!(pending.len(), 1, "still pending after the failure");
+    assert!(matches!(&pending[0].item.content, Content::File(f) if f.name == "a.txt"));
+}
+
+struct NullPasteboard;
+impl Pasteboard for NullPasteboard {
+    fn write_text(&self, _text: &str) -> Result<()> {
+        Ok(())
+    }
+}
+
+struct NullPresenter;
+impl Presenter for NullPresenter {
+    fn render(&self, _state: IslandState) {}
+    fn show_short_code(&self, _peer: Fingerprint, _code: ShortCode) {}
+    fn notice(&self, _notice: Notice) {}
+}

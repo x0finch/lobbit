@@ -137,7 +137,12 @@ impl Node {
     pub fn accept(&self, id: ItemId) -> Result<()> {
         let item = self.parts.pending.release(id).ok_or(Error::NotFound)?;
         let sender = item.sender;
-        self.land(item, true)?;
+        if let Err(e) = self.land(item.clone(), true) {
+            // Keep it in Pending so the user can try again or discard it.
+            self.parts.pending.hold(item)?;
+            self.render();
+            return Err(e);
+        }
         match self.update(&sender, |r| r.added = true) {
             Ok(()) | Err(Error::UnknownPeer) => {}
             Err(e) => return Err(e),

@@ -72,15 +72,34 @@ fn move_file(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+fn context(e: io::Error, what: String) -> io::Error {
+    io::Error::new(e.kind(), format!("{what}: {e}"))
+}
+
+#[cfg(target_os = "macos")]
+const QUARANTINE: &str = "com.apple.quarantine";
+
+/// Mark the file so macOS checks it on first open. Inside the App Sandbox the system adds the
+/// mark itself to every file the app creates (`LSFileQuarantineEnabled`) and may refuse to let
+/// the app write it, so an existing mark counts as success.
 #[cfg(target_os = "macos")]
 fn set_quarantine(path: &Path) -> io::Result<()> {
+    match write_quarantine(path) {
+        Ok(()) => Ok(()),
+        Err(_) if matches!(xattr::get(path, QUARANTINE), Ok(Some(_))) => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn write_quarantine(path: &Path) -> io::Result<()> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
     // Flags 0x0081: downloaded by an app, needs user approval on first open.
     let value = format!("0081;{now:08x};Lobbit;");
-    xattr::set(path, "com.apple.quarantine", value.as_bytes())
+    xattr::set(path, QUARANTINE, value.as_bytes())
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -92,11 +111,18 @@ impl Inbox for FsInbox {
     fn land(&self, file: FileContent, quarantine: bool) -> Result<PathBuf> {
         let dest = unique(self.dir.join(sanitize_relative_path(&file.name)));
         if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent)?;
+            fs::create_dir_all(parent)
+                .map_err(|e| context(e, format!("cannot create {}", parent.display())))?;
         }
-        move_file(&file.path, &dest)?;
+        move_file(&file.path, &dest)
+            .map_err(|e| context(e, format!("cannot move the file to {}", dest.display())))?;
         if quarantine {
-            set_quarantine(&dest)?;
+            if let Err(e) = set_quarantine(&dest) {
+                // Leave the file where it was, so it stays in Pending and nothing unquarantined
+                // is left in the inbox.
+                let _ = move_file(&dest, &file.path);
+                return Err(context(e, format!("cannot quarantine {}", dest.display())).into());
+            }
         }
         Ok(dest)
     }
