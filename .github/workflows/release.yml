@@ -1,0 +1,52 @@
+name: Release
+
+# Every push to the `release` branch builds Lobbit signed with the fixed self-signed identity
+# (secrets of the `release` environment) and publishes it as a GitHub release.
+on:
+  push:
+    branches: [release]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Signed build
+    runs-on: macos-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --workspace
+      - name: Import signing certificate
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: macos/import-signing-cert.sh
+      - name: Build and sign
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: macos/build.sh
+      - name: Check the signature is the fixed identity
+        run: |
+          codesign -dv --verbose=2 build/Lobbit.app 2>&1 | tee build/signature.txt
+          grep -q "Authority=Lobbit Self-Signed" build/signature.txt
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' build/Lobbit.app/Contents/Info.plist)"
+          TAG="v${VERSION}-build.${{ github.run_number }}"
+          mv build/Lobbit.zip "build/Lobbit-${TAG}.zip"
+          gh release create "$TAG" "build/Lobbit-${TAG}.zip" \
+            --target "${{ github.sha }}" --prerelease \
+            --title "Lobbit ${TAG}" \
+            --notes "Signed with the Lobbit self-signed identity. First launch: System Settings → Privacy & Security → Open Anyway. See docs/manual-testing.md."
