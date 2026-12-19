@@ -35,18 +35,22 @@ jobs:
         env:
           BUILD_NUMBER: ${{ github.run_number }}
         run: macos/build.sh
-      - name: Check the signature is the fixed identity
+      - name: Package the disk image
+        run: macos/make-dmg.sh
+      - name: Check the signatures are the fixed identity
         run: |
-          codesign -dv --verbose=2 build/Lobbit.app 2>&1 | tee build/signature.txt
-          grep -q "Authority=Lobbit Self-Signed" build/signature.txt
+          for item in build/Lobbit.app build/Lobbit.dmg; do
+            codesign -dv --verbose=2 "$item" 2>&1 | tee build/signature.txt
+            grep -q "Authority=Lobbit Self-Signed" build/signature.txt
+          done
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' build/Lobbit.app/Contents/Info.plist)"
           TAG="v${VERSION}-build.${{ github.run_number }}"
-          mv build/Lobbit.zip "build/Lobbit-${TAG}.zip"
-          gh release create "$TAG" "build/Lobbit-${TAG}.zip" \
+          mv build/Lobbit.dmg "build/Lobbit-${TAG}.dmg"
+          gh release create "$TAG" "build/Lobbit-${TAG}.dmg" \
             --target "${{ github.sha }}" --prerelease \
             --title "Lobbit ${TAG}" \
-            --notes "Signed with the Lobbit self-signed identity. First launch: System Settings → Privacy & Security → Open Anyway. See docs/manual-testing.md."
+            --notes "Signed with the Lobbit self-signed identity. Open the disk image and drag Lobbit to Applications. First launch: System Settings → Privacy & Security → Open Anyway. See docs/manual-testing.md."

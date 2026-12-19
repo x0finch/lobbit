@@ -1,10 +1,10 @@
 # Manual test plan
 
-CI covers the Rust core, storage and networking (including two runtimes talking over loopback). What it cannot cover is anything that needs a real Mac screen, another device, or macOS permissions. Run these after downloading `Lobbit-<n>` from the Actions run of a pull request or of `main`.
+CI covers the Rust core, storage and networking (including two runtimes talking over loopback). What it cannot cover is anything that needs a real Mac screen, another device, or macOS permissions. Run these with a signed build from the [Releases page](https://github.com/x0finch/lobbit/releases) (or the `Lobbit-<n>` artifact of an Actions run, which is signed ad hoc).
 
 ## Install
 
-1. Download the artifact, unzip, move `Lobbit.app` to `/Applications`.
+1. Download `Lobbit-<version>.dmg` from Releases, open it and drag Lobbit to Applications.
 2. Open it. The first time macOS refuses: open **System Settings → Privacy & Security**, find Lobbit, choose **Open Anyway**.
 3. Allow **Local Network** access when asked.
 
