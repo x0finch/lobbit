@@ -156,6 +156,13 @@ struct DeviceChip: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("device-\(peer.name)")
         .accessibilityAction { model.selected = model.selected == peer.fingerprint ? nil : peer.fingerprint }
+        .background(GeometryReader { geometry in
+            Color.clear
+                .onAppear { model.chipFrames[peer.fingerprint] = geometry.frame(in: .global) }
+                .onChange(of: geometry.frame(in: .global)) { _, frame in
+                    model.chipFrames[peer.fingerprint] = frame
+                }
+        })
         .onHover { inside in
             if inside {
                 model.hover(device: peer.fingerprint)

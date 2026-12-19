@@ -90,12 +90,45 @@ final class IslandModel: ObservableObject {
         }
     }
 
+    /// Device chip frames in the island window (SwiftUI global space, top-left origin).
+    var chipFrames: [String: CGRect] = [:]
+    /// The island panel's frame on screen; set by the controller.
+    var panelFrame: (() -> NSRect)?
+    private var hoverWatch: Timer?
+
+    /// Whether the pointer is over this device's chip right now, judged from the real pointer
+    /// position rather than hover events, which are not delivered when the island collapses
+    /// under the pointer.
+    func pointerIsOver(_ fp: String) -> Bool {
+        guard expanded, let rect = chipFrames[fp], let panel = panelFrame?() else { return false }
+        let onScreen = NSRect(
+            x: panel.minX + rect.minX, y: panel.maxY - rect.maxY,
+            width: rect.width, height: rect.height)
+        return onScreen.contains(NSEvent.mouseLocation)
+    }
+
+    /// ⌘V is captured only while the pointer is over a device. Three guards keep it from
+    /// leaking: this method is called on hover changes and on collapse, a 0.1 s watch releases
+    /// the key as soon as the pointer leaves the chip, and the key itself re-checks the pointer.
     func hover(device fp: String?) {
+        hoverWatch?.invalidate()
+        hoverWatch = nil
         hoveredDevice = fp
-        if let fp = fp {
-            hotKey = HotKey.commandV { [weak self] in self?.pasteTo(fp) }
-        } else {
+        guard let fp = fp else {
             hotKey = nil
+            return
+        }
+        hotKey = HotKey.commandV { [weak self] in
+            guard let self = self else { return }
+            if self.pointerIsOver(fp) {
+                self.pasteTo(fp)
+            } else {
+                self.hover(device: nil)
+            }
+        }
+        hoverWatch = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            if !self.pointerIsOver(fp) { self.hover(device: nil) }
         }
     }
 

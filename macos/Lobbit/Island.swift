@@ -53,11 +53,16 @@ final class IslandController {
     init(model: IslandModel) {
         self.model = model
         let root = IslandView(model: model, onResetIdentity: { [weak self] in self?.onResetIdentity?() })
+        let panel = self.panel
+        model.panelFrame = { panel.frame }
         panel.contentView = NSHostingView(rootView: root)
         model.$expanded
             .removeDuplicates()
             .receive(on: RunLoop.main)
-            .sink { [weak self] expanded in self?.layout(expanded: expanded) }
+            .sink { [weak self] expanded in
+                if !expanded { self?.model.hover(device: nil) }
+                self?.layout(expanded: expanded)
+            }
             .store(in: &bag)
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .sink { [weak self] _ in self?.layout(expanded: self?.model.expanded ?? false) }
