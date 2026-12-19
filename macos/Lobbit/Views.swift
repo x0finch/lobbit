@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 private let islandBlack = Color.black
@@ -394,6 +395,8 @@ struct Footer: View {
                     Button("Cancel") { confirmReset = false }
                 } else {
                     Button("Reset identity…") { confirmReset = true }
+                    Button("Quit Lobbit") { NSApp.terminate(nil) }
+                        .accessibilityIdentifier("quit")
                 }
             }
             HStack {
