@@ -54,6 +54,7 @@ pub trait PendingStore: Send + Sync {
     fn stats(&self, sender: &Fingerprint) -> PendingStats;
     /// Delete items that arrived before `cutoff`. Returns how many were removed.
     fn expire(&self, cutoff: std::time::SystemTime) -> usize;
+    /// Oldest first, so items keep their place on screen while new ones arrive.
     fn list(&self) -> Vec<PendingView>;
 }
 

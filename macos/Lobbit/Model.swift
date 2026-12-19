@@ -49,7 +49,12 @@ final class IslandModel: ObservableObject {
     }
 
     private func attempt(_ body: () throws -> Void) {
-        do { try body() } catch { show("\(error)") }
+        do { try body() } catch { show(Self.describe(error)) }
+    }
+
+    static func describe(_ error: Error) -> String {
+        if case let FfiError.Failed(message) = error { return message }
+        return error.localizedDescription
     }
 
     // MARK: Sending

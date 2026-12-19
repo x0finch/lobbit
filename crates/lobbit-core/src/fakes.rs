@@ -125,7 +125,6 @@ impl PendingStore for MemoryPending {
     fn list(&self) -> Vec<PendingView> {
         lock(&self.items)
             .iter()
-            .rev()
             .map(|(id, item)| PendingView {
                 id: *id,
                 item: item.clone(),

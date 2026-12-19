@@ -308,7 +308,8 @@ struct QueuedSection: View {
 
 struct FilesSection: View {
     @ObservedObject var model: IslandModel
-    @State private var open = false
+    /// Open by default: dragging a file out of here is how received files are used.
+    @State private var open = true
 
     var body: some View {
         let files = model.state?.files ?? []
@@ -316,11 +317,13 @@ struct FilesSection: View {
             ForEach(Array(files.enumerated()), id: \.offset) { _, file in
                 HStack {
                     Image(systemName: file.incoming ? "arrow.down" : "arrow.up")
+                    Image(systemName: "line.3.horizontal").foregroundColor(muted)
                     Text(file.text).lineLimit(1)
+                        .accessibilityIdentifier("file-\(file.text)")
                     Spacer()
                     Text(file.peerName).font(.caption).foregroundColor(muted)
                     if file.incoming {
-                        Button("Show") { model.reveal(file.path) }
+                        Button("Show in Finder") { model.reveal(file.path) }
                     }
                 }
                 .font(.system(size: 12))
@@ -329,7 +332,7 @@ struct FilesSection: View {
                 }
             }
         } label: {
-            SectionTitle(title: "Files (\(files.count))", trailing: "Drag out to use")
+            SectionTitle(title: "Files (\(files.count))", trailing: "Drag a file out to use it")
         }
     }
 }

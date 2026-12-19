@@ -19,7 +19,7 @@ Until the signing secrets exist (`scripts/create-signing-secrets.sh`), builds ar
 | 0.3 | Hover the island | It expands; moving away collapses it after a moment |
 | 0.4 | Drag a file from Finder towards the island | It expands while dragging; the device chip highlights; dropping sends |
 | 0.5 | In TextEdit, type something. Copy text elsewhere, hover a device chip, press ⌘V | The text is sent to that device. TextEdit keeps focus and does **not** paste. Move away and press ⌘V: TextEdit pastes normally |
-| 0.6 | Sandbox: receive a file from a trusted device | It appears in Downloads/Lobbit |
+| 0.6 | Sandbox: receive a file from a trusted device, then drag it from the file area to the Desktop | It appears in the file area; the drag copies it to the Desktop; "Show in Finder" opens the app's Inbox folder |
 | 0.7 | Sandbox: turn on auto-send for a trusted device, copy text in another app | It arrives on the other device; note whether macOS asked for pasteboard permission |
 
 ## Phase 1: two Macs (one can be a VM)
@@ -27,8 +27,8 @@ Until the signing secrets exist (`scripts/create-signing-secrets.sh`), builds ar
 | # | Check | Expected |
 | --- | --- | --- |
 | 1.1 | Start Lobbit on both | Each shows the other with a yellow (untrusted) dot |
-| 1.2 | Send a file from A to B | B shows it under Pending; nothing in Downloads/Lobbit yet |
-| 1.3 | Accept it on B, then open it | It lands in Downloads/Lobbit; macOS shows the "downloaded from the internet" check |
+| 1.2 | Send a file from A to B | B shows it under Pending; it is not in the file area yet |
+| 1.3 | Accept it on B, drag it out and open it | It moves to the file area; macOS shows the "downloaded from the internet" check |
 | 1.4 | On A, open B, choose Trust… | Both screens show the same 4-digit code; confirm on A |
 | 1.5 | On B, trust A the same way, then send a file from A | It lands on B directly, no Pending |
 | 1.6 | Send 6 files from an untrusted device | Only 5 wait in Pending; the 6th is refused |
