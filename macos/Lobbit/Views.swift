@@ -14,6 +14,10 @@ struct CollapsedView: View {
             Image(systemName: "dot.radiowaves.left.and.right")
             Text("\(model.onlineCount)")
             Spacer(minLength: 0)
+            if model.availableUpdate != nil {
+                Image(systemName: "arrow.down.circle.fill").foregroundColor(.green)
+                    .accessibilityLabel("Update available")
+            }
             if model.pendingCount > 0 {
                 Text("\(model.pendingCount)")
                     .padding(.horizontal, 6)
@@ -38,6 +42,16 @@ struct ExpandedView: View {
             if let notice = model.notice {
                 Text(notice).font(.caption).foregroundColor(.yellow).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("notice")
+            }
+            if let version = model.availableUpdate {
+                HStack {
+                    Text("Lobbit \(version) is available.").font(.caption)
+                    Spacer()
+                    Button("Install…") { model.onCheckForUpdates?() }
+                        .accessibilityIdentifier("install-update")
+                }
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.green.opacity(0.25)))
             }
             if model.state?.selfConflict == true {
                 Text("Another machine uses this Mac's key, probably a cloned VM. Reset the identity on one of them.")
@@ -395,6 +409,9 @@ struct Footer: View {
                     Button("Cancel") { confirmReset = false }
                 } else {
                     Button("Reset identity…") { confirmReset = true }
+                    if model.canCheckForUpdates {
+                        Button("Check for Updates…") { model.onCheckForUpdates?() }
+                    }
                     Button("Quit Lobbit") { NSApp.terminate(nil) }
                         .accessibilityIdentifier("quit")
                 }

@@ -1,5 +1,5 @@
 # XcodeGen spec for the app and its UI tests. The CI build of the shipped app uses build.sh;
-# this project exists for XCUITest. Run macos/prepare-rust.sh first.
+# this project exists for XCUITest. Run macos/prepare-rust.sh and macos/fetch-sparkle.sh first.
 name: Lobbit
 options:
   bundleIdPrefix: dev.lobbit
@@ -31,6 +31,8 @@ targets:
       - sdk: Carbon.framework
       - sdk: SystemConfiguration.framework
       - sdk: Security.framework
+      - framework: ../build/sparkle/Sparkle.framework
+        embed: true
   LobbitUITests:
     type: bundle.ui-testing
     platform: macOS
